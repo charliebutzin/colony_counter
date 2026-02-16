@@ -1,0 +1,22 @@
+# Images and data are kept out of git (back them up separately)
+data/*
+!data/README.md
+results/
+docs/*.pdf
+*.tif
+*.tiff
+*.png
+*.jpg
+*.npy
+*.zip
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Windows download markers
+*:Zone.Identifier
+
+# Editor / OS
+.DS_Store
