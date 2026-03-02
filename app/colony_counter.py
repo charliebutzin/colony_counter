@@ -1,34 +1,35 @@
-import streamlit as st
+# ABRIVIATIONS
+
+import streamlit as st 
 import pandas as pd
 import numpy as np
 import tifffile as tiff
 import matplotlib.pyplot as plt
 from cellpose import models, utils, plot
 from PIL import Image
+import time
+from streamlit_cropper import st_cropper
+import io
+import zipfile
 
-# --- FUNCTIONS (The Engine) ---
 
-@st.cache_resource # This keeps the model in memory so it doesn't reload every time
+# DEFINITIONS
+
+@st.cache_resource 
 def load_cellpose_model():
     return models.CellposeModel(pretrained_model='cyto3', gpu=True)
 
-def process_image(model, image_bytes, flow_threshold=0.4):
-    # Load the image from the uploaded bytes
-    img = tiff.imread(image_bytes)
-    
-    # Run segmentation
+def process_image_from_img(model, img, flow_threshold=0.4):
     masks, flows, styles = model.eval(img, diameter=None, flow_threshold=flow_threshold)
     return img, masks
 
 def create_visualization(img, masks):
-    """Generates the figure with outlines and centers."""
     outlines = utils.outlines_list(masks)
     mask_RGB = plot.mask_overlay(img, masks)
     count = masks.max()
     
-    # Create the Matplotlib figure
     fig, ax = plt.subplots(figsize=(10, 10))
-    ax.set_title(f'colony number: {count}',size = 30)
+    ax.set_title(f'colony number: {count}', size=30)
     ax.imshow(mask_RGB)
     
     for o in outlines:
@@ -38,48 +39,131 @@ def create_visualization(img, masks):
     ax.set_axis_off()
     return fig
 
+# PERSONILIZATION
 
-# load the model
+box_color = "#FF0000"
 model = load_cellpose_model()
-
-#title
 
 st.header(":rainbow[Colony Counter AI] :microbe:", text_alignment="center")
 
-#fileupload
+# AVOID RECOUNTING
 
-uploaded_files = st.file_uploader(
-    "Upload image file", accept_multiple_files=True, type=["png", "tiff", "jpg", "tif"]
+if "processed_files" not in st.session_state:
+    st.session_state.processed_files = {}
+
+# TABLE PLACEHOLDER
+
+table_placeholder = st.empty()
+
+uploaded_files = st.sidebar.file_uploader(
+    "Upload image file", accept_multiple_files=True,
+    type=["png", "tiff", "jpg", "tif"]
 )
 
-for uploaded_file in uploaded_files:
-    #st.write(uploaded_file.name)
+# LOOP
 
-    img, masks = process_image(model=model, image_bytes=uploaded_file, flow_threshold=0.4)
+cropped_images = {}
 
-    fig2 = create_visualization(img, masks)
-    
-    fig1, ax = plt.subplots(figsize=(10,10))
-    ax.set_title(uploaded_file.name, size=30)
-    ax.set_axis_off()
-    ax.imshow(img)
-    # st.pyplot(fig)
+if uploaded_files:
+    for uploaded_file in uploaded_files:
 
-    #columns
+        img = Image.open(uploaded_file)
 
-    left_co, right_co = st.columns(2)
-    with left_co:
-        st.pyplot(fig1)
-    with right_co:
-        st.pyplot(fig2)
+        # DEFAULT SELECTION = WHOLE IMAGE ----
+        width, height = img.size
+        cropped_img = st_cropper(
+            img,
+            box_color=box_color,
+            aspect_ratio=None,
+            default_coords=(0, img.width-1, 0, img.height-1)
+        )
+
+        cropped_images[uploaded_file.name] = np.array(cropped_img)
+
+        # Display original preview
+        fig1, ax = plt.subplots(figsize=(6,6))
+        ax.set_title(uploaded_file.name, size=20)
+        ax.set_axis_off()
+        ax.imshow(cropped_img)
+        # st.pyplot(fig1)
+
+    # ANALYZE BUTTON
+    if st.button("Analyze Images"):
+
+        results_data = []
+        zip_buffer = io.BytesIO()
+        zip_file = zipfile.ZipFile(zip_buffer, "w")
+
+        for file_name, cropped_numpy in cropped_images.items():
+
+            # DO NOT RECOUNT IF IMAGESS ALREADY PROCESSED
+            if file_name in st.session_state.processed_files:
+                count = st.session_state.processed_files[file_name]["count"]
+                fig2 = st.session_state.processed_files[file_name]["fig"]
+            else:
+                img, masks = process_image_from_img(
+                    model=model,
+                    img=cropped_numpy,
+                    flow_threshold=0.4
+                )
+                count = int(masks.max())
+                fig2 = create_visualization(img, masks)
+
+                # SAVE TO SESSION
+                st.session_state.processed_files[file_name] = {
+                    "count": count,
+                    "fig": fig2
+                }
+
+            results_data.append({
+                "File Name": file_name,
+                "Colony Count": count
+            })
+
+            # ADD TO ZIP
+            img_buf = io.BytesIO()
+            fig2.savefig(img_buf, format="png", bbox_inches='tight')
+            zip_file.writestr(f"counted_{file_name}.png", img_buf.getvalue())
+
+            # COLUMNS
+            left_col, right_col = st.columns(2)
+
+            with left_col:
+                fig_crop, ax1 = plt.subplots(figsize=(8,8))
+                ax1.set_title(f"{file_name} (Cropped)", size=20)
+                ax1.imshow(cropped_numpy)
+                ax1.set_axis_off()
+                st.pyplot(fig_crop)
+
+            with right_col:
+                st.pyplot(fig2)
+
+        zip_file.close()
+
+        # TABLE DISPLAY
+        results_df = pd.DataFrame(results_data)
+        table_placeholder.dataframe(
+            results_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        results_df
+        # CSV INTO ZIP
+        csv_bytes = results_df.to_csv(index=False).encode("utf-8")
+
+        with zipfile.ZipFile(zip_buffer, "a") as zip_file:
+            zip_file.writestr("colony_counts.csv", csv_bytes)
+
+        zip_buffer.seek(0)
+
+        # DOWNLOAD BUTTON
+        st.download_button(
+            label="Download All Results (ZIP)",
+            data=zip_buffer.getvalue(),
+            file_name="colony_counter_results.zip",
+            mime="application/zip"
+        )
 
 
-#WAIT
-
-import time
-
-
-with st.spinner("Wait for it...", show_time=True):
-    time.sleep(1)
-st.success("Done!")
-st.button("Rerun")
+        
