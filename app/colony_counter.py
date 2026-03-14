@@ -1,5 +1,3 @@
-# ABRIVIATIONS
-
 import streamlit as st 
 import pandas as pd
 import numpy as np
@@ -13,7 +11,8 @@ import io
 import zipfile
 
 
-# DEFINITIONS
+# print(help(st_cropper))  # Print the help documentation for st_cropper
+# --- FUNCTIONS (The Engine) ---
 
 @st.cache_resource 
 def load_cellpose_model():
@@ -39,28 +38,24 @@ def create_visualization(img, masks):
     ax.set_axis_off()
     return fig
 
-# PERSONILIZATION
+# -----------------------
 
 box_color = "#FF0000"
 model = load_cellpose_model()
 
 st.header(":rainbow[Colony Counter AI] :microbe:", text_alignment="center")
 
-# AVOID RECOUNTING
-
+# Session state to avoid recounting
 if "processed_files" not in st.session_state:
     st.session_state.processed_files = {}
 
-# TABLE PLACEHOLDER
-
+# Table placeholder
 table_placeholder = st.empty()
 
 uploaded_files = st.sidebar.file_uploader(
     "Upload image file", accept_multiple_files=True,
     type=["png", "tiff", "jpg", "tif"]
 )
-
-# LOOP
 
 cropped_images = {}
 
@@ -69,7 +64,7 @@ if uploaded_files:
 
         img = Image.open(uploaded_file)
 
-        # DEFAULT SELECTION = WHOLE IMAGE ----
+        # ---- DEFAULT SELECTION = WHOLE IMAGE ----
         width, height = img.size
         cropped_img = st_cropper(
             img,
@@ -87,7 +82,7 @@ if uploaded_files:
         ax.imshow(cropped_img)
         # st.pyplot(fig1)
 
-    # ANALYZE BUTTON
+    # -------- ANALYZE BUTTON AT VERY BOTTOM --------
     if st.button("Analyze Images"):
 
         results_data = []
@@ -96,7 +91,7 @@ if uploaded_files:
 
         for file_name, cropped_numpy in cropped_images.items():
 
-            # DO NOT RECOUNT IF IMAGESS ALREADY PROCESSED
+            # ---- DO NOT RECOUNT IF ALREADY PROCESSED ----
             if file_name in st.session_state.processed_files:
                 count = st.session_state.processed_files[file_name]["count"]
                 fig2 = st.session_state.processed_files[file_name]["fig"]
@@ -109,7 +104,7 @@ if uploaded_files:
                 count = int(masks.max())
                 fig2 = create_visualization(img, masks)
 
-                # SAVE TO SESSION
+                # Save to session
                 st.session_state.processed_files[file_name] = {
                     "count": count,
                     "fig": fig2
@@ -120,12 +115,12 @@ if uploaded_files:
                 "Colony Count": count
             })
 
-            # ADD TO ZIP
+            # Add image to ZIP
             img_buf = io.BytesIO()
             fig2.savefig(img_buf, format="png", bbox_inches='tight')
             zip_file.writestr(f"counted_{file_name}.png", img_buf.getvalue())
 
-            # COLUMNS
+            # --- SIDE BY SIDE DISPLAY ---
             left_col, right_col = st.columns(2)
 
             with left_col:
@@ -140,7 +135,7 @@ if uploaded_files:
 
         zip_file.close()
 
-        # TABLE DISPLAY
+        # -------- DISPLAY TABLE --------
         results_df = pd.DataFrame(results_data)
         table_placeholder.dataframe(
             results_df,
@@ -149,7 +144,7 @@ if uploaded_files:
         )
 
         results_df
-        # CSV INTO ZIP
+        # -------- ADD CSV INTO ZIP --------
         csv_bytes = results_df.to_csv(index=False).encode("utf-8")
 
         with zipfile.ZipFile(zip_buffer, "a") as zip_file:
@@ -157,7 +152,7 @@ if uploaded_files:
 
         zip_buffer.seek(0)
 
-        # DOWNLOAD BUTTON
+        # -------- SINGLE DOWNLOAD BUTTON --------
         st.download_button(
             label="Download All Results (ZIP)",
             data=zip_buffer.getvalue(),
