@@ -89,10 +89,12 @@ if uploaded_files:
             # Centered file name
             st.markdown(f"<div style='text-align: center; width: 100%;'><h3>{uploaded_file.name}</h3></div>", unsafe_allow_html=True)
             
+            width, height = img.size
             cropped_img = st_cropper(
                 img,
                 box_color=box_color,
                 aspect_ratio=None,
+                default_coords=(0, img.width-2, 0, img.height-2),
                 should_resize_image=True, 
                 box_algorithm=my_box_center,
                 key=f"crop_{uploaded_file.name}"
